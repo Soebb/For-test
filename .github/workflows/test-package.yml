@@ -1,0 +1,26 @@
+name: Test subscene-range package
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install .
+      - name: Test CLI and Python API
+        run: |
+          subscene-range search "blade runner"
+          python - <<'PY'
+          from subscene_range import Archive
+          a = Archive()
+          rows = a.search("blade-runner_dutch-24772.srt")
+          assert rows
+          data = a.extract(rows[0]["name"])
+          print("Verified", len(data), "bytes")
+          PY
