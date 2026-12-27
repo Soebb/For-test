@@ -17,6 +17,8 @@ jobs:
           python -u - <<'PY'
           import io, struct, urllib.request, re
           import py7zr
+          import py7zr.archiveinfo as archiveinfo
+          archiveinfo.MAX_HEADER_SIZE = 1024 * 1024 * 1024
           base = 'https://huggingface.co/datasets/alpindale/subscene/resolve/main/Subscene%20V2.7z.'
           limit = 128 * 1024 * 1024
           total = 0
