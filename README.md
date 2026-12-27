@@ -49,3 +49,23 @@ The index is hosted in this repository's releases; the reset map is currently ho
 - **Each subtitle:** the subtitle itself may be small, but 7z uses solid LZMA2 blocks. The package must download compressed data from the nearest known dictionary reset to the target, not just the subtitle's size. Consumption varies greatly by file and reset-map coverage; there is no reliable fixed per-subtitle estimate yet. The default limit is **512 MiB of compressed data per extraction**, excluding the index, reset map and header. Extraction can fail if this budget is insufficient. A cached `Archive` instance reuses its index, map and parsed header, but does not cache extracted compressed ranges.
 
 To measure archive bytes transferred for a successful extraction, after calling `extract`, inspect `archive._remote.downloaded` before and after the call (the first call includes header reads). This counter excludes index/map downloads and HTTP overhead. It is an internal diagnostic, not a stable public API.
+
+## Preflight bandwidth estimate
+
+```python
+estimate = archive.estimate(matches[0]["name"])
+print(estimate["upper_bound_bytes"])
+```
+
+This is a conservative upper bound for compressed archive payload, from the
+nearest known reset to the end of the block, not a prediction of actual usage.
+It excludes index, reset map, archive header and HTTP overhead. A missing reset
+map entry means the block start is used. A large bound does not prove that the
+target needs that much data. The extraction budget still applies.
+
+The manual **Measure subtitle bandwidth** workflow samples the index with a
+fixed seed. Failed attempts count toward total traffic but are excluded from
+successful-extraction statistics; a high failure rate makes those statistics
+unrepresentative. Reports measure response payload bytes, not total network
+traffic. Reset map coverage is incomplete; full coverage requires scanning
+additional compressed archive data.
