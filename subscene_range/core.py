@@ -1,0 +1,150 @@
+import bisect
+import io
+import json
+import lzma
+import re
+import struct
+import urllib.request
+import zlib
+
+BASE = "https://huggingface.co/datasets/alpindale/subscene/resolve/main/Subscene%20V2.7z."
+RELEASE = "https://github.com/Soebb/For-test/releases/download"
+INDEX = RELEASE + "/subscene-index/subscene-index.json"
+MAP = "https://github.com/soheybb6-deb/For-test/releases/download/subscene-reset-map/subscene-reset-map.json"
+
+def load_json(url):
+    with urllib.request.urlopen(url, timeout=90) as r:
+        return json.load(r)
+
+class Remote(io.RawIOBase):
+    def __init__(self):
+        self.pos = 0
+        self.downloaded = 0
+        self.sizes = []
+        for i in range(1, 13):
+            _, size = self.get(i, 0, 0)
+            self.sizes.append(size)
+        self.ends = []
+        n = 0
+        for size in self.sizes:
+            n += size
+            self.ends.append(n)
+
+    def get(self, volume, start, end):
+        req = urllib.request.Request(BASE + f"{volume:03}", headers={
+            "Range": f"bytes={start}-{end}", "Accept-Encoding": "identity",
+            "User-Agent": "subscene-range/0.1"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            m = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", r.headers.get("Content-Range", ""))
+            if r.status != 206 or not m or (int(m[1]), int(m[2])) != (start, end):
+                raise IOError("Server did not honor requested byte range")
+            data = r.read(end-start+2)
+            if len(data) != end-start+1:
+                raise IOError("Short range response")
+            self.downloaded += len(data)
+            return data, int(m[3])
+
+    def readable(self): return True
+    def seekable(self): return True
+    def tell(self): return self.pos
+    def seek(self, offset, whence=0):
+        if whence not in (0, 1, 2): raise ValueError("Invalid whence")
+        pos = offset if whence == 0 else self.pos+offset if whence == 1 else self.ends[-1]+offset
+        if pos < 0: raise ValueError("Negative seek")
+        self.pos = pos
+        return pos
+
+    def read(self, n=-1):
+        remaining = max(0, self.ends[-1]-self.pos)
+        n = remaining if n < 0 else min(n, remaining)
+        out = bytearray()
+        while n:
+            i = bisect.bisect_right(self.ends, self.pos)
+            off = self.pos - (self.ends[i-1] if i else 0)
+            k = min(n, self.sizes[i]-off, 1024*1024)
+            data, size = self.get(i+1, off, off+k-1)
+            if size != self.sizes[i]: raise IOError("Volume size changed")
+            out.extend(data)
+            self.pos += k
+            n -= k
+        return bytes(out)
+
+class Archive:
+    """Search indexed subtitles and extract one by exact archive name."""
+    def __init__(self, index_url=INDEX, map_url=MAP):
+        self.rows = load_json(index_url)
+        self.map_url = map_url
+        self._map = None
+        self._remote = None
+        self._metadata = None
+
+    def search(self, query=""):
+        q = query.casefold()
+        return [r for r in self.rows if q in r["name"].casefold()]
+
+    def _init(self):
+        if self._metadata is not None: return
+        import py7zr
+        import py7zr.archiveinfo as ai
+        ai.MAX_HEADER_SIZE = max(ai.MAX_HEADER_SIZE, 1024**3)
+        f = Remote()
+        with py7zr.SevenZipFile(f, mode="r") as z:
+            folders = z.header.main_streams.unpackinfo.folders
+            dictionaries = {}
+            for i, folder in enumerate(folders):
+                coders = folder.coders
+                if len(coders) != 1 or coders[0]["method"] != b"\x21":
+                    continue
+                prop = coders[0]["properties"][0]
+                dictionaries[i] = (2 | (prop & 1)) << (prop//2+11) if prop < 40 else 0xffffffff
+            crc = {x.filename: x.crc32 for x in z.files}
+        self._remote, self._metadata = f, (dictionaries, crc)
+
+    def extract(self, name):
+        """Return verified subtitle bytes. Never writes archive paths to disk."""
+        row = next((r for r in self.rows if r["name"] == name), None)
+        if row is None: raise KeyError(name)
+        self._init()
+        if self._map is None:
+            self._map = {b["block"]: b for b in load_json(self.map_url)["blocks"]}
+        f = self._remote
+        dictionaries, crcs = self._metadata
+        block = row["block"]
+        if block not in dictionaries: raise ValueError("Unsupported coder chain")
+        expected = crcs.get(name)
+        if expected is None: raise ValueError("No archive CRC32 for this file")
+        anchor = {"packed": 0, "unpacked": 0}
+        b = self._map.get(block)
+        if b:
+            if b["block_start"] != row["block_start"] or b["block_packed"] != row["block_packed"]:
+                raise ValueError("Reset map does not match index")
+            for reset in b["resets"]:
+                if anchor["unpacked"] <= reset["unpacked"] <= row["offset_uncompressed"]:
+                    anchor = reset
+        skip = row["offset_uncompressed"]-anchor["unpacked"]
+        need = skip+row["size"]
+        f.seek(row["block_start"]+anchor["packed"])
+        end = row["block_start"]+row["block_packed"]
+        dec = lzma.LZMADecompressor(format=lzma.FORMAT_RAW,
+            filters=[{"id": lzma.FILTER_LZMA2, "dict_size": dictionaries[block]}])
+        produced = 0
+        out = bytearray()
+        first = True
+        while produced < need:
+            data = b""
+            if dec.needs_input:
+                n = min(1024*1024, end-f.tell())
+                if n <= 0: raise IOError("Unexpected end of block")
+                data = f.read(n)
+                if first:
+                    if not data or not (data[0] == 1 or data[0] >= 224):
+                        raise ValueError("Invalid dictionary reset")
+                    first = False
+            chunk = dec.decompress(data, max_length=min(1024*1024, need-produced))
+            a = max(0, skip-produced)
+            if len(chunk) > a: out.extend(chunk[a:])
+            produced += len(chunk)
+            if dec.eof and produced < need: raise IOError("Early end of stream")
+        if len(out) != row["size"] or zlib.crc32(out) != expected:
+            raise IOError("CRC32 mismatch")
+        return bytes(out)
