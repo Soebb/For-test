@@ -1,5 +1,7 @@
 name: Probe LZMA2 resets
 on:
+  push:
+    branches: [lzma2-reset-probe]
   workflow_dispatch:
     inputs:
       block:
@@ -32,6 +34,6 @@ jobs:
           MAX_RESETS: ${{ inputs.max_resets }}
           PYTHONPATH: .
         run: |
-          args=(--max-chunks "$MAX_CHUNKS" --max-resets "$MAX_RESETS")
+          args=(--max-chunks "${MAX_CHUNKS:-3000}" --max-resets "${MAX_RESETS:-3}")
           if [ -n "$BLOCK" ]; then args+=(--block "$BLOCK"); fi
           python scripts/probe_lzma2_resets.py "${args[@]}"
