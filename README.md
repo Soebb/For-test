@@ -5,7 +5,7 @@ Search the Subscene V2 subtitle archive and extract individual subtitles using H
 ## Installation
 
 ```bash
-pip install git+https://github.com/Soebb/For-test.git
+pip install git+https://github.com/Soebb/SubsceneAPI.git
 ```
 
 ## CLI
@@ -40,3 +40,12 @@ if matches:
 The package downloads a published subtitle index and reset map. On first extraction it reads the archive header for LZMA2 dictionary properties and CRC32. Only single-coder LZMA2 blocks are supported. The reset map covers only scanned portions; elsewhere extraction may require a larger range. The default compressed download budget is 512 MiB per extraction (header and index downloads are additional). Set `Archive(max_decode_bytes=...)` to change it, or None for unlimited. CRC mismatch or missing CRC raises an error. Remote assets must remain consistent.
 
 The index is hosted in this repository's releases; the reset map is currently hosted in the companion soheybb6-deb/For-test release. Custom URLs can be supplied with `Archive(index_url=..., map_url=...)`.
+
+## Download size and bandwidth
+
+- **Index:** approximately 2.45 MB (2,450,510 bytes), downloaded when creating an `Archive` instance.
+- **Reset map:** approximately 28 KB (28,107 bytes), downloaded on first extraction.
+- **Archive header:** additional HTTP Range downloads on first extraction per instance; size depends on the archive header.
+- **Each subtitle:** the subtitle itself may be small, but 7z uses solid LZMA2 blocks. The package must download compressed data from the nearest known dictionary reset to the target, not just the subtitle's size. Consumption varies greatly by file and reset-map coverage; there is no reliable fixed per-subtitle estimate yet. The default limit is **512 MiB of compressed data per extraction**, excluding the index, reset map and header. Extraction can fail if this budget is insufficient. A cached `Archive` instance reuses its index, map and parsed header, but does not cache extracted compressed ranges.
+
+To measure archive bytes transferred for a successful extraction, after calling `extract`, inspect `archive._remote.downloaded` before and after the call (the first call includes header reads). This counter excludes index/map downloads and HTTP overhead. It is an internal diagnostic, not a stable public API.
