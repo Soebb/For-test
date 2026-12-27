@@ -1,4 +1,4 @@
-name: Test subscene-range package
+name: Test SubsceneAPI
 on:
   workflow_dispatch:
 permissions:
@@ -15,12 +15,14 @@ jobs:
       - run: pip install .
       - name: Test CLI and Python API
         run: |
-          subscene-range search "blade runner"
+          subsceneapi languages
+          subsceneapi search "blade-runner" --language nl
           python - <<'PY'
-          from subscene_range import Archive
+          from subsceneapi import Archive, detect_language
           a = Archive()
-          rows = a.search("blade-runner_dutch-24772.srt")
+          rows = a.search("blade-runner_dutch-24772.srt", language="nl")
           assert rows
+          assert detect_language(rows[0]["name"]) == "dutch"
           data = a.extract(rows[0]["name"])
           print("Verified", len(data), "bytes")
           PY
