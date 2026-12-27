@@ -1,5 +1,8 @@
 name: Map Subscene reset points (4 blocks)
 on:
+  push:
+    paths:
+      - '.github/workflows/map-subscene-batch.yml'
   workflow_dispatch:
     inputs:
       resume_repo:
@@ -12,6 +15,7 @@ on:
         default: '20'
 permissions:
   contents: write
+  actions: read
 jobs:
   map:
     runs-on: ubuntu-latest
