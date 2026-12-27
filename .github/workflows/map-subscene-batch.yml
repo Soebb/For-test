@@ -155,3 +155,5 @@ jobs:
             gh release create subscene-reset-map --target "$GITHUB_SHA" --title "Subscene LZMA2 reset map" --notes "Reset point scan results."
           fi
           gh release upload subscene-reset-map subscene-reset-map.json --clobber
+
+# Continue scanning the next four unfinished blocks.
