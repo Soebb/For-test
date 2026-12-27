@@ -75,11 +75,13 @@ jobs:
           print('7z next header offset:',offset,'size:',length)
           f.seek(0)
           with py7zr.SevenZipFile(f, mode='r') as z:
-              info=z.archiveinfo()
-              print('Solid:',info.solid)
-              print('Blocks:',info.blocks)
-              print('Methods:',info.method_names)
-              print('Uncompressed bytes:',info.uncompressed)
+              streams=z.header.main_streams
               print('Files:',len(z.files))
+              if streams is not None:
+                  folders=streams.unpackinfo.folders
+                  print('Blocks:',len(folders))
+                  print('Files per block:',getattr(streams.substreamsinfo,'num_unpackstreams_folders',None))
+                  print('Solid:',any(n > 1 for n in (getattr(streams.substreamsinfo,'num_unpackstreams_folders',None) or [])))
+              print('First file names:',[x.filename for x in list(z.files)[:10]])
           print('Total downloaded bytes:',total)
           PY
