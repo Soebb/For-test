@@ -147,6 +147,26 @@ class Archive:
             crc = {x.filename: x.crc32 for x in z.files}
         self._remote, self._metadata = f, (dictionaries, crc)
 
+    def estimate(self, name):
+        """Conservative compressed-byte upper bound from known reset to block end.
+        Excludes index, map, header and HTTP overhead; not an exact prediction.
+        """
+        row = next((r for r in self.rows if r["name"] == name), None)
+        if row is None: raise KeyError(name)
+        if self._map is None:
+            self._map = {b["block"]: b for b in load_json(self.map_url)["blocks"]}
+        b = self._map.get(row["block"])
+        anchor = 0
+        if b:
+            if b["block_start"] != row["block_start"] or b["block_packed"] != row["block_packed"]:
+                raise ValueError("Reset map does not match index")
+            for reset in b["resets"]:
+                if reset["unpacked"] <= row["offset_uncompressed"]:
+                    anchor = max(anchor, reset["packed"])
+        return {"upper_bound_bytes": row["block_packed"] - anchor,
+                "reset_packed": anchor, "has_reset_map": bool(b),
+                "subtitle_bytes": row["size"]}
+
     def extract(self, name):
         """Return verified subtitle bytes. Never writes archive paths to disk."""
         row = next((r for r in self.rows if r["name"] == name), None)
