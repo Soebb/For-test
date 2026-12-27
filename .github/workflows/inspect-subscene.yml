@@ -76,12 +76,19 @@ jobs:
           f.seek(0)
           with py7zr.SevenZipFile(f, mode='r') as z:
               streams=z.header.main_streams
-              print('Files:',len(z.files))
-              if streams is not None:
-                  folders=streams.unpackinfo.folders
-                  print('Blocks:',len(folders))
-                  print('Files per block:',getattr(streams.substreamsinfo,'num_unpackstreams_folders',None))
-                  print('Solid:',any(n > 1 for n in (getattr(streams.substreamsinfo,'num_unpackstreams_folders',None) or [])))
+              folders=streams.unpackinfo.folders
+              counts=streams.substreamsinfo.num_unpackstreams_folders
+              pack=streams.packinfo
+              sizes_packed=pack.packsizes
+              print('Files:',len(z.files),'Blocks:',len(folders))
+              print('Packed stream count:',len(sizes_packed))
+              print('Pack position:',pack.packpos)
+              print('Packed stream sizes:',sizes_packed)
+              print('Files per block:',counts)
+              print('Folder attributes:',[a for a in dir(folders[0]) if not a.startswith('_')])
+              print('First folder packed indices:',getattr(folders[0],'packed_indices',None))
+              print('First folder unpack sizes:',getattr(folders[0],'unpacksizes',None))
+              print('First folder methods:',getattr(folders[0],'coders',None))
               print('First file names:',[x.filename for x in list(z.files)[:10]])
           print('Total downloaded bytes:',total)
           PY
