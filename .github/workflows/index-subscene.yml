@@ -2,7 +2,7 @@ name: Index Subscene archive
 on:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   inspect:
     runs-on: ubuntu-latest
@@ -108,7 +108,14 @@ jobs:
                   json.dump(rows,out,ensure_ascii=False)
               print('Index bytes:',__import__('os').path.getsize('subscene-index.json'))
           PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: subscene-index
-          path: subscene-index.json
+      - name: Publish index to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=subscene-index
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Subscene subtitle index" --notes "Generated subtitle index for Subscene V2."
+          fi
+          gh release upload "$tag" subscene-index.json --clobber
