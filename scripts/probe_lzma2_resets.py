@@ -25,7 +25,7 @@ def main():
     cache_start = -1
     requests = 0
     started = time.monotonic()
-    print(f"Scanning block {row[\"block\"]}, packed bytes={size}", flush=True)
+    print("Scanning block {}, packed bytes={}".format(row["block"], size), flush=True)
     def take(n):
         nonlocal pos, cache, cache_start, requests
         if pos+n > size:
