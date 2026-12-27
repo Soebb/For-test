@@ -96,7 +96,7 @@ jobs:
           with open('subscene-reset-map.json','w',encoding='utf-8') as f: json.dump(result,f,indent=2)
           print('TOTAL',total,'BUDGET',budget)
           PY
-          if ! gh release view subscene-index >/dev/null 2>&1; then
-            gh release create subscene-index --target "$GITHUB_SHA" --title "Subscene subtitle index"
+          if ! gh release view subscene-reset-map >/dev/null 2>&1; then
+            gh release create subscene-reset-map --target "$GITHUB_SHA" --title "Subscene LZMA2 reset map" --notes "Reset point scan results."
           fi
-          gh release upload subscene-index subscene-reset-map.json --clobber
+          gh release upload subscene-reset-map subscene-reset-map.json --clobber
