@@ -71,9 +71,10 @@ class Remote(io.RawIOBase):
 
 class Archive:
     """Search indexed subtitles and extract one by exact archive name."""
-    def __init__(self, index_url=INDEX, map_url=MAP):
+    def __init__(self, index_url=INDEX, map_url=MAP, max_decode_bytes=512*1024**2):
         self.rows = load_json(index_url)
         self.map_url = map_url
+        self.max_decode_bytes = max_decode_bytes
         self._map = None
         self._remote = None
         self._metadata = None
@@ -125,6 +126,10 @@ class Archive:
         need = skip+row["size"]
         f.seek(row["block_start"]+anchor["packed"])
         end = row["block_start"]+row["block_packed"]
+        if self.max_decode_bytes is not None and end-f.tell() > self.max_decode_bytes:
+            # Bound actual reads below; a large block can still have a nearby target.
+            pass
+        decode_start = f.tell()
         dec = lzma.LZMADecompressor(format=lzma.FORMAT_RAW,
             filters=[{"id": lzma.FILTER_LZMA2, "dict_size": dictionaries[block]}])
         produced = 0
@@ -135,6 +140,9 @@ class Archive:
             if dec.needs_input:
                 n = min(1024*1024, end-f.tell())
                 if n <= 0: raise IOError("Unexpected end of block")
+                if self.max_decode_bytes is not None:
+                    n = min(n, self.max_decode_bytes - (f.tell()-decode_start))
+                    if n <= 0: raise IOError("Decode download budget exceeded")
                 data = f.read(n)
                 if first:
                     if not data or not (data[0] == 1 or data[0] >= 224):
