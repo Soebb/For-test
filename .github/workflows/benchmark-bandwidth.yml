@@ -1,0 +1,37 @@
+name: Measure subtitle bandwidth
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: Number of random subtitles
+        default: '100'
+        required: true
+      budget_mib:
+        description: Maximum compressed MiB per extraction
+        default: '512'
+        required: true
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install .
+      - name: Measure archive traffic
+        env:
+          COUNT: ${{ inputs.count }}
+          BUDGET: ${{ inputs.budget_mib }}
+        run: python scripts/benchmark_bandwidth.py --count "$COUNT" --budget-mib "$BUDGET"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bandwidth-report
+          path: |
+            bandwidth-report.json
+            bandwidth-samples.csv
+          if-no-files-found: warn
