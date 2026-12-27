@@ -1,13 +1,6 @@
-# LZMA2 reset probe
+# Buffered LZMA2 reset probe
 
-Run **Probe LZMA2 resets** from Actions on the `lzma2-reset-probe` branch.
-Leave block empty to select the largest packed block. Defaults: 3000 chunk
-headers and 3 resets (including the initial reset).
+The experiment scans the largest packed block by default (block 22 in the current index).
+Run Probe LZMA2 resets on the lzma2-reset-probe branch. Manual inputs select the block and chunk/reset limits. Push runs use limits of one million, effectively scanning the whole block.
 
-The probe follows actual chunk boundaries, skipping compressed payloads.
-It reports exact packed/unpacked reset offsets for the scanned prefix.
-It does not decompress or verify subtitle CRCs. The byte counter measures
-response bodies only, excluding HTTP headers, redirects and index download.
-Many small HTTP requests may be slow. The workflow has a 60-minute timeout.
-A reset count or chunk limit can stop the scan before the end of the block.
-This is an experiment, not a complete reset map; no release is modified.
+The scanner reads 4 MiB buffers and skips payloads in memory, reporting each reset and progress every 10,000 chunks. It does not decompress or verify CRCs. The full block may require downloading nearly its entire packed size (about 3.50 GiB for block 22). HTTP overhead, index and volume-size probes are extra. Buffer requests count logical buffers, not individual HTTP requests. The timeout is 180 minutes. Results are printed in the log; no release or existing map is modified.
