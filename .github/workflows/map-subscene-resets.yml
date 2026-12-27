@@ -1,6 +1,15 @@
 name: Map Subscene reset points
 on:
   workflow_dispatch:
+    inputs:
+      resume_repo:
+        description: Repository containing previous reset map
+        required: true
+        default: soheybb6-deb/For-test
+      budget_gib:
+        description: Maximum new download in GiB
+        required: true
+        default: '5'
 permissions:
   contents: write
 jobs:
@@ -12,13 +21,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RESUME_REPO: ${{ inputs.resume_repo }}
+          BUDGET_GIB: ${{ inputs.budget_gib }}
         run: |
           set -euo pipefail
           gh release download subscene-index --pattern subscene-index.json --output index.json
+          gh release download subscene-reset-map --repo "$RESUME_REPO" --pattern subscene-reset-map.json --output previous.json
           python -u - <<'PY'
-          import json, urllib.request, re, time, bisect
+          import json, urllib.request, re, time, bisect, os
           base='https://huggingface.co/datasets/alpindale/subscene/resolve/main/Subscene%20V2.7z.'
-          budget=5*1024**3
+          budget=int(os.environ['BUDGET_GIB'])*1024**3
+          if budget < 4*1024**2: raise ValueError('Invalid budget')
           total=0
           def get(url,a,b):
               global total
@@ -48,13 +61,23 @@ jobs:
           rows=json.load(open('index.json',encoding='utf-8'))
           blocks={}
           for r in rows: blocks.setdefault(r['block'],r)
-          result={'format':1,'budget_bytes':budget,'blocks':[]}
+          previous=json.load(open('previous.json',encoding='utf-8'))
+          old={e['block']:e for e in previous['blocks']}
+          result={'format':1,'budget_bytes':budget,'previous_downloaded_bytes':previous.get('downloaded_bytes',0),'blocks':[]}
           # Start at known block boundaries; never infer a reset from arbitrary bytes.
           # The framing assumes a single LZMA2 coder as observed in the archive.
           for b,row in sorted(blocks.items()):
               start=row['block_start']; length=row['block_packed']
               if budget-total<8: break
-              pos=0; unpacked=0; resets=[]; chunks=0; status='budget'
+              prior=old.get(b)
+              if prior and (prior['block_start']!=start or prior['block_packed']!=length): raise RuntimeError('Archive block mismatch')
+              if prior and prior['status']=='end marker':
+                  result['blocks'].append(prior); continue
+              resets=list(prior['resets']) if prior else []
+              # Restart at the last confirmed reset, not at a possibly partial header.
+              anchor=resets[-1] if resets else {'packed':0,'unpacked':0}
+              pos=anchor['packed']; unpacked=anchor['unpacked']; chunks=0; status='budget'
+              if resets: resets.pop()
               buf=b''; basepos=0; t=time.monotonic()
               def take(n):
                   global buf,basepos,pos
@@ -93,6 +116,7 @@ jobs:
               print('RESET_SAMPLE',resets[:8])
               if status!='end marker': break
           result['downloaded_bytes']=total
+          result['cumulative_downloaded_bytes']=previous.get('cumulative_downloaded_bytes',previous.get('downloaded_bytes',0))+total
           with open('subscene-reset-map.json','w',encoding='utf-8') as f: json.dump(result,f,indent=2)
           print('TOTAL',total,'BUDGET',budget)
           PY
