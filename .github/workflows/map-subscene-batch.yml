@@ -1,0 +1,153 @@
+name: Map Subscene reset points (4 blocks)
+on:
+  workflow_dispatch:
+    inputs:
+      resume_repo:
+        description: Repository containing previous reset map
+        required: true
+        default: soheybb6-deb/For-test
+      budget_gib:
+        description: Maximum new download in GiB
+        required: true
+        default: '20'
+permissions:
+  contents: write
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Scan compressed framing and publish reset map
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESUME_REPO: ${{ inputs.resume_repo }}
+          BUDGET_GIB: ${{ inputs.budget_gib }}
+        run: |
+          set -euo pipefail
+          gh release download subscene-index --pattern subscene-index.json --output index.json
+          if gh release download subscene-reset-map --repo "$GH_REPO" --pattern subscene-reset-map.json --output previous.json; then
+            echo "Resuming local release"
+          else
+            gh release download subscene-reset-map --repo "$RESUME_REPO" --pattern subscene-reset-map.json --output previous.json
+          fi
+          gh run view 52172510954 --repo "$GH_REPO" --job 161330709487 --log > probe22.log
+          python - <<'SEED'
+          import json,re
+          p=json.load(open('previous.json'))
+          if not any(b['block']==22 for b in p['blocks']):
+              clean='\n'.join(re.sub(r'^.*?\d{4}-\d\d-\d\dT\S+\s+', '', line) for line in open('probe22.log').read().splitlines())
+              decoder=json.JSONDecoder()
+              found=None
+              for m in re.finditer(r'\{\s*"block"\s*:\s*22\s*,',clean):
+                  try:
+                      obj,_=decoder.raw_decode(clean[m.start():])
+                      if obj.get('stop')=='end marker': found=obj; break
+                  except ValueError: pass
+              if not found: raise RuntimeError('Cannot recover block 22 from probe log')
+              found['status']=found.pop('stop')
+              p['blocks'].append(found)
+              p['cumulative_downloaded_bytes']=p.get('cumulative_downloaded_bytes',p.get('downloaded_bytes',0))+found['downloaded_bytes']
+              json.dump(p,open('previous.json','w'))
+          SEED
+          python -u - <<'PY'
+          import json, urllib.request, re, time, bisect, os
+          base='https://huggingface.co/datasets/alpindale/subscene/resolve/main/Subscene%20V2.7z.'
+          budget=int(os.environ['BUDGET_GIB'])*1024**3
+          if budget < 4*1024**2: raise ValueError('Invalid budget')
+          total=0
+          def get(url,a,b):
+              global total
+              n=b-a+1
+              if total+n>budget: raise RuntimeError('Range budget exceeded')
+              req=urllib.request.Request(url,headers={'Range':f'bytes={a}-{b}','Accept-Encoding':'identity','User-Agent':'SubsceneMap/1.0'})
+              with urllib.request.urlopen(req,timeout=120) as r:
+                  m=re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)',r.headers.get('Content-Range',''))
+                  if r.status!=206 or not m or (int(m[1]),int(m[2]))!=(a,b): raise RuntimeError('Invalid range response')
+                  data=r.read(n+1)
+                  if len(data)!=n: raise RuntimeError('Short range response')
+                  total+=n
+                  return data,int(m[3])
+          sizes=[get(base+f'{i:03}',0,0)[1] for i in range(1,13)]
+          ends=[]; s=0
+          for n in sizes: s+=n; ends.append(s)
+          def read_at(pos,n):
+              out=bytearray()
+              while n:
+                  i=bisect.bisect_right(ends,pos)
+                  if i>=len(sizes): raise RuntimeError('Outside archive')
+                  off=pos-(ends[i-1] if i else 0)
+                  k=min(n,sizes[i]-off)
+                  data,_=get(base+f'{i+1:03}',off,off+k-1)
+                  out.extend(data); pos+=k; n-=k
+              return bytes(out)
+          rows=json.load(open('index.json',encoding='utf-8'))
+          blocks={}
+          for r in rows: blocks.setdefault(r['block'],r)
+          previous=json.load(open('previous.json',encoding='utf-8'))
+          old={e['block']:e for e in previous['blocks']}
+          result={'format':1,'budget_bytes':budget,'previous_downloaded_bytes':previous.get('downloaded_bytes',0),'blocks':list(old.values())}
+          updated=0
+          # Start at known block boundaries; never infer a reset from arbitrary bytes.
+          # The framing assumes a single LZMA2 coder as observed in the archive.
+          for b,row in sorted(blocks.items()):
+              start=row['block_start']; length=row['block_packed']
+              if updated>=4 or budget-total<8: break
+              prior=old.get(b)
+              if prior and (prior['block_start']!=start or prior['block_packed']!=length): raise RuntimeError('Archive block mismatch')
+              if prior and prior['status']=='end marker':
+                  continue
+              resets=list(prior['resets']) if prior else []
+              # Restart at the last confirmed reset, not at a possibly partial header.
+              anchor=resets[-1] if resets else {'packed':0,'unpacked':0}
+              pos=anchor['packed']; unpacked=anchor['unpacked']; chunks=0; status='budget'
+              if resets: resets.pop()
+              buf=b''; basepos=0; t=time.monotonic()
+              def take(n):
+                  global buf,basepos,pos
+                  if pos+n>length: raise EOFError('block boundary')
+                  while pos+n>basepos+len(buf):
+                      remain=budget-total
+                      if remain<=0: raise EOFError('budget')
+                      basepos=pos
+                      buf=read_at(start+pos,min(4*1024**2,length-pos,remain))
+                  off=pos-basepos
+                  v=buf[off:off+n]; pos+=n
+                  return v
+              try:
+                  while pos<length:
+                      control=take(1)[0]
+                      if control==0:
+                          status='end marker'; break
+                      if control in (1,2):
+                          u=int.from_bytes(take(2),'big')+1; p=u
+                          if control==1: resets.append({'packed':pos-3,'unpacked':unpacked,'control':control})
+                      elif control>=128:
+                          h=take(4)
+                          u=((control&31)<<16)+int.from_bytes(h[:2],'big')+1
+                          p=int.from_bytes(h[2:],'big')+1
+                          if control>=192: take(1)
+                          if control>=224: resets.append({'packed':pos-6,'unpacked':unpacked,'control':control})
+                      else:
+                          status=f'invalid control {control} at {pos-1}'; break
+                      # Skip payload by parsing length; fetch only when next header is needed.
+                      if pos+p>length: raise RuntimeError('Chunk exceeds block')
+                      pos+=p; unpacked+=u; chunks+=1
+              except EOFError as e: status=str(e)
+              entry={'block':b,'block_start':start,'block_packed':length,'scanned_packed':pos,'scanned_unpacked':unpacked,'status':status,'chunks':chunks,'resets':resets}
+              result['blocks']=[e for e in result['blocks'] if e['block']!=b]
+              result['blocks'].append(entry)
+              updated+=1
+              print('BLOCK',b,'status',status,'packed',pos,'/',length,'unpacked',unpacked,'resets',len(resets),'seconds',round(time.monotonic()-t,1),'downloaded',total)
+              print('RESET_SAMPLE',resets[:8])
+              if status!='end marker': break
+          result['blocks'].sort(key=lambda e:e['block'])
+          result['downloaded_bytes']=total
+          result['cumulative_downloaded_bytes']=previous.get('cumulative_downloaded_bytes',previous.get('downloaded_bytes',0))+total
+          with open('subscene-reset-map.json','w',encoding='utf-8') as f: json.dump(result,f,indent=2)
+          print('TOTAL',total,'BUDGET',budget)
+          PY
+          if ! gh release view subscene-reset-map >/dev/null 2>&1; then
+            gh release create subscene-reset-map --target "$GITHUB_SHA" --title "Subscene LZMA2 reset map" --notes "Reset point scan results."
+          fi
+          gh release upload subscene-reset-map subscene-reset-map.json --clobber
