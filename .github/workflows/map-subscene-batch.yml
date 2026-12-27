@@ -157,3 +157,5 @@ jobs:
           gh release upload subscene-reset-map subscene-reset-map.json --clobber
 
 # Continue scanning the next four unfinished blocks.
+
+# Continue with blocks 11-14.
