@@ -1,0 +1,42 @@
+# SubsceneAPI
+
+Search the Subscene V2 subtitle archive and extract individual subtitles using HTTP Range requests, without downloading the entire archive. Experimental Python API and CLI.
+
+## Installation
+
+```bash
+pip install git+https://github.com/Soebb/For-test.git
+```
+
+## CLI
+
+```bash
+subsceneapi search "blade-runner" --language nl
+subsceneapi search "interstellar" --language fa,en
+subsceneapi languages
+subsceneapi extract "Subscene V2/Subscene Files DB/blade-runner/blade-runner_dutch-24772.srt" -o subtitle.srt
+```
+
+Search uses case-insensitive substring matching on archive paths. Use the exact returned name for extraction. Language names or ISO codes are accepted; comma-separated languages are ORed. Without a filter all languages are returned. Language detection uses filename suffixes, not subtitle content; unrecognized suffixes may be reported as unknown. Use `languages` to see detected languages and counts. Existing files are protected unless `--overwrite` is supplied.
+
+## Python API
+
+```python
+from subsceneapi import Archive
+
+archive = Archive()
+print(archive.languages())
+matches = archive.search("blade-runner", language="nl")
+if matches:
+    data = archive.extract(matches[0]["name"])
+    with open("subtitle.srt", "wb") as f:
+        f.write(data)
+```
+
+`search(query="", language=None)` accepts a language name, code, comma-separated string or iterable. `extract(name)` returns bytes verified against the archive CRC32. `detect_language(path)` and `normalize_language(value)` are also available.
+
+## How it works
+
+The package downloads a published subtitle index and reset map. On first extraction it reads the archive header for LZMA2 dictionary properties and CRC32. Only single-coder LZMA2 blocks are supported. The reset map covers only scanned portions; elsewhere extraction may require a larger range. The default compressed download budget is 512 MiB per extraction (header and index downloads are additional). Set `Archive(max_decode_bytes=...)` to change it, or None for unlimited. CRC mismatch or missing CRC raises an error. Remote assets must remain consistent.
+
+The index is hosted in this repository's releases; the reset map is currently hosted in the companion soheybb6-deb/For-test release. Custom URLs can be supplied with `Archive(index_url=..., map_url=...)`.
