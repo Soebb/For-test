@@ -25,8 +25,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RESUME_REPO: ${{ inputs.resume_repo }}
-          BUDGET_GIB: ${{ inputs.budget_gib }}
+          RESUME_REPO: ${{ inputs.resume_repo || 'soheybb6-deb/For-test' }}
+          BUDGET_GIB: ${{ inputs.budget_gib || '20' }}
         run: |
           set -euo pipefail
           gh release download subscene-index --pattern subscene-index.json --output index.json
