@@ -65,3 +65,63 @@ are processed separately. Duplicate names are extracted once. Each result is
 CRC32-verified; an error aborts the batch. The decode budget applies per shared
 interval, not to the whole batch. The result holds all requested bytes in memory.
 Actual bandwidth savings depend on target locations and read-ahead.
+
+
+## Advanced search and batch saving
+
+```python
+matches = archive.search("blade runner", language="fa", limit=10)
+paths = archive.save_many(matches, directory="subtitles",
+                          max_total_bytes=100 * 1024**2)
+for archive_name, path in paths.items():
+    print(archive_name, path)
+```
+
+Search returns the same index rows as before. Filters combine with AND:
+
+- `query`: movie folder title (case-insensitive; spaces and punctuation are normalized); the original path substring search also remains available.
+- `language`: language code/name, comma-separated string or iterable.
+- `subscene_id=24772`: numeric ID from the filename suffix.
+- `filename="blade-runner_dutch-24772.srt"`: exact basename including extension (case-insensitive).
+- `exact=True`: exact normalized movie folder title.
+- `fuzzy=True`: approximate title matching using SequenceMatcher (minimum score 0.6); best matches first. Cannot combine with exact.
+- `limit=10, offset=0`: pagination; offset counts matching results, not index rows. Next page: offset=10.
+
+```python
+archive.search("blade runner", exact=True, language="fa")
+archive.search("bladeruner", fuzzy=True, limit=10)
+archive.search(subscene_id=24772)
+archive.search(filename="blade-runner_dutch-24772.srt")
+```
+
+`save_many` accepts search rows or exact archive names. It shares extraction
+by reset interval and verifies CRC32 before writing any subtitle. The total
+budget (default 512 MiB) limits compressed archive bytes across the batch,
+excluding index/map/metadata and HTTP overhead; the existing per-interval
+`max_decode_bytes` limit also applies. A budget or CRC failure raises an
+exception before subtitle files are written. Metadata requests may still occur.
+The budget is a hard limit on archive payload, not a prediction of total
+network traffic. Pass `max_total_bytes=None` to disable the total limit.
+
+Files are never overwritten: the normal short filename is used when free;
+on collision the original ID is retained, then a numeric suffix is added if
+needed. The returned dictionary maps exact archive names to saved paths.
+Filesystem errors during writing can leave earlier files in place.
+
+### Search and save in one call
+
+```python
+paths = archive.save_all(
+    "blade runner",
+    language="fa",
+    output="subtitles/",
+    max_total_bytes=100 * 1024**2,
+)
+for name, path in paths.items():
+    print(name, path)
+```
+
+`save_all` combines `search` and `save_many`. It accepts all search filters
+(including `exact`, `fuzzy`, `limit`, and `offset`) and returns a dictionary
+of archive names to saved paths. `output` is a directory. The default total
+compressed-data budget is 512 MiB; existing files are never overwritten.
