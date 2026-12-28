@@ -320,6 +320,19 @@ class Archive:
                 result[name] = bytes(data)
         return {name: result[name] for name in names}
 
+    def save_all(self, query="", language=None, output=".", *,
+                 max_total_bytes=512*1024**2, **search_options):
+        """Search and save matching subtitles into a directory.
+
+        Search options (exact, fuzzy, limit, offset, subscene_id, filename)
+        are forwarded to search. Returns archive-name-to-Path mapping.
+        The total compressed archive budget and collision handling are
+        identical to save_many.
+        """
+        matches = self.search(query, language=language, **search_options)
+        return self.save_many(matches, directory=output,
+                              max_total_bytes=max_total_bytes)
+
     def save_many(self, matches, directory=".", *, max_total_bytes=512*1024**2):
         """Save search rows or exact names, without overwriting existing files.
 
