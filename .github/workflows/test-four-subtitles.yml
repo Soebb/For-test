@@ -1,0 +1,47 @@
+name: Test four historical subtitles
+on:
+  push:
+    paths:
+      - '.github/workflows/test-four-subtitles.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract each subtitle separately
+        run: |
+          python -u - <<'PY'
+          from subsceneapi import Archive
+          import json, traceback, time, os
+          a=Archive(max_decode_bytes=900*1024**2)
+          targets=[('wake-of-death','arabic',None),('windtalkers','greek',None),('women-on-the-verge-of-a-nervous-breakdown','english','16680'),('women-on-the-verge-of-a-nervous-breakdown','english','37301')]
+          results=[]
+          for slug,lang,ident in targets:
+              matches=[r for r in a.search(slug,lang) if ident is None or r['name'].endswith('-'+ident+'.srt')]
+              print('MATCHES',slug,lang,ident,[r['name'] for r in matches],flush=True)
+              if len(matches)!=1:
+                  results.append({'target':slug,'id':ident,'error':'ambiguous or missing','matches':[r['name'] for r in matches]})
+                  continue
+              r=matches[0]; name=r['name']; result={'name':name,'block':r['block']}
+              before=a._remote.downloaded if a._remote else 0
+              t=time.monotonic()
+              try:
+                  result['estimate']=a.estimate(name)
+                  data=a.extract(name)
+                  result.update(status='success',bytes=len(data))
+              except Exception as e:
+                  result.update(status='failed',error=repr(e))
+                  traceback.print_exc()
+              result['archive_bytes']= (a._remote.downloaded if a._remote else 0)-before
+              result['seconds']=round(time.monotonic()-t,1)
+              results.append(result)
+              print('RESULT',json.dumps(result,ensure_ascii=False),flush=True)
+          print('FINAL',json.dumps(results,indent=2,ensure_ascii=False))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              f.write('## Results\n\n```json\n'+json.dumps(results,indent=2,ensure_ascii=False)+'\n```\n')
+          if any(r.get('status')!='success' for r in results): raise SystemExit(1)
+          PY
