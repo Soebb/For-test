@@ -346,7 +346,7 @@ class SubtitleData(dict):
         for name, content in self.items():
             base = Path(subtitle_filename(name))
             candidate = folder / base
-            full = Path(name.replace("\\\\", "/").rsplit("/", 1)[-1])
+            full = Path(name.replace("\\", "/").rsplit("/", 1)[-1])
             count = 0
             while True:
                 try:
