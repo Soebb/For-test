@@ -1,5 +1,7 @@
 name: Test completed reset map
 on:
+  push:
+    branches: [test-completed-reset-map]
   workflow_dispatch:
 permissions:
   contents: read
