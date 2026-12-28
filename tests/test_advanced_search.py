@@ -38,13 +38,13 @@ class SearchAndSaveTests(unittest.TestCase):
             self.assertEqual(len(set(paths.values())), 2)
             self.assertTrue(all(p.read_bytes() == b"new" for p in paths.values()))
 
-    def test_save_all(self):
+    def test_download(self):
         a = self.archive
         from subsceneapi.core import SubtitleData
         with tempfile.TemporaryDirectory() as d:
             data = SubtitleData({a.rows[0]["name"]: b"test"})
             with patch.object(a, "extract_many", return_value=data) as extract:
-                result = a.save_all("blade runner", language="fa", output=d,
+                result = a.download("blade runner", language="fa", output=d,
                                     limit=1, max_total_bytes=123)
             extract.assert_called_once_with([a.rows[0]["name"]], max_total_bytes=123)
             self.assertEqual(result[a.rows[0]["name"]].read_bytes(), b"test")
@@ -54,7 +54,7 @@ class SearchAndSaveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with patch.object(self.archive, "extract_many", side_effect=IOError("budget")):
                 with self.assertRaises(IOError):
-                    self.archive.save_all(output=d)
+                    self.archive.download(output=d)
             self.assertEqual(list(Path(d).iterdir()), [])
 
 
