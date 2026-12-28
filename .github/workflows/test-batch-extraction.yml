@@ -1,0 +1,60 @@
+name: Test batch extraction
+on:
+  workflow_dispatch:
+  push:
+    branches: [batch-extraction]
+    paths: ['subsceneapi/**', '.github/workflows/test-batch-extraction.yml']
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install .
+      - name: Compare batch with individual extraction
+        run: |
+          python - <<'PY'
+          from subsceneapi import Archive
+          from collections import defaultdict
+          a = Archive()
+          groups = defaultdict(list)
+          import json, urllib.request
+          with urllib.request.urlopen(a.map_url, timeout=90) as response:
+              reset_map = {b['block']: b for b in json.load(response)['blocks']}
+          for r in a.rows:
+              block = reset_map.get(r['block'])
+              anchor = 0
+              if block:
+                  for reset in block['resets']:
+                      if reset['unpacked'] <= r['offset_uncompressed']:
+                          anchor = reset['packed']
+              groups[(r['block'], anchor)].append(r)
+          candidates = []
+          for key, rows in groups.items():
+              if len(rows) < 3:
+                  continue
+              rows.sort(key=lambda r: r['offset_uncompressed'])
+              estimate = a.estimate(rows[0]['name'])
+              if estimate['upper_bound_bytes'] <= 128*1024**2:
+                  candidates.append((estimate['upper_bound_bytes'], rows[:3]))
+          if not candidates:
+              raise RuntimeError('No shared-reset group within 128 MiB budget')
+          _, trio = min(candidates, key=lambda x: x[0])
+          names = [r['name'] for r in trio]
+          print('Targets:', names, flush=True)
+          a._init()
+          before = a._remote.downloaded
+          batch = a.extract_many(names)
+          batch_bytes = a._remote.downloaded - before
+          before = a._remote.downloaded
+          for name in names:
+              assert batch[name] == a.extract(name)
+          separate_bytes = a._remote.downloaded - before
+          print('Batch archive bytes:', batch_bytes)
+          print('Separate archive bytes:', separate_bytes)
+          print('Saved archive bytes:', separate_bytes - batch_bytes)
+          print('CRC32 verified; HTTP overhead and metadata excluded.')
+          PY

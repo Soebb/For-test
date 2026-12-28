@@ -49,3 +49,19 @@ The index (about 2.45 MB), reset map (about 173 KB) and compact metadata (about 
 The default extraction budget is 512 MiB of compressed archive data per subtitle. Set `Archive(max_decode_bytes=...)` to change it, or `None` for unlimited. Extraction may fail if the budget is insufficient.
 
 The `archive.estimate(name)` method provides a conservative upper bound, not a prediction of actual download size.
+
+## Batch extraction
+
+```python
+matches = archive.search("blade-runner", language="nl")
+data = archive.extract_many([r["name"] for r in matches[:3]])
+for name, subtitle_bytes in data.items():
+    print(name, len(subtitle_bytes))
+```
+
+`extract_many` returns a dictionary keyed by exact archive name. Targets sharing
+a block and dictionary reset are decoded in one pass. Different reset intervals
+are processed separately. Duplicate names are extracted once. Each result is
+CRC32-verified; an error aborts the batch. The decode budget applies per shared
+interval, not to the whole batch. The result holds all requested bytes in memory.
+Actual bandwidth savings depend on target locations and read-ahead.
