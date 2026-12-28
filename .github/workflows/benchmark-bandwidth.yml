@@ -1,5 +1,8 @@
 name: Measure subtitle bandwidth
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/benchmark-bandwidth.yml']
   workflow_dispatch:
     inputs:
       count:
@@ -24,8 +27,8 @@ jobs:
       - run: pip install .
       - name: Measure archive traffic
         env:
-          COUNT: ${{ inputs.count }}
-          BUDGET: ${{ inputs.budget_mib }}
+          COUNT: ${{ inputs.count || '100' }}
+          BUDGET: ${{ inputs.budget_mib || '512' }}
         run: python scripts/benchmark_bandwidth.py --count "$COUNT" --budget-mib "$BUDGET"
       - uses: actions/upload-artifact@v4
         if: always()
