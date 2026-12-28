@@ -107,3 +107,21 @@ Files are never overwritten: the normal short filename is used when free;
 on collision the original ID is retained, then a numeric suffix is added if
 needed. The returned dictionary maps exact archive names to saved paths.
 Filesystem errors during writing can leave earlier files in place.
+
+### Search and save in one call
+
+```python
+paths = archive.save_all(
+    "blade runner",
+    language="fa",
+    output="subtitles/",
+    max_total_bytes=100 * 1024**2,
+)
+for name, path in paths.items():
+    print(name, path)
+```
+
+`save_all` combines `search` and `save_many`. It accepts all search filters
+(including `exact`, `fuzzy`, `limit`, and `offset`) and returns a dictionary
+of archive names to saved paths. `output` is a directory. The default total
+compressed-data budget is 512 MiB; existing files are never overwritten.
