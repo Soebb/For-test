@@ -1,0 +1,30 @@
+name: Test compact metadata
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'subsceneapi/core.py'
+      - '.github/workflows/test-compact-metadata.yml'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install .
+      - name: Verify metadata and extract a small sample
+        run: |
+          python - <<'PY'
+          from subsceneapi import Archive
+          a = Archive()
+          a._init()
+          print("Metadata loaded:", len(a._metadata[1]))
+          candidates = [(a.estimate(r["name"])["upper_bound_bytes"], r["name"]) for r in a.rows]
+          size, name = min(candidates)
+          print("Sample:", name, "upper bound:", size)
+          data = a.extract(name)
+          print("Verified subtitle bytes:", len(data))
+          print("Archive payload bytes downloaded:", a._remote.downloaded)
+          PY
