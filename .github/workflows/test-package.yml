@@ -23,6 +23,9 @@ jobs:
           rows = a.search("blade-runner_dutch-24772.srt", language="nl")
           assert rows
           assert detect_language(rows[0]["name"]) == "dutch"
-          data = a.extract(rows[0]["name"])
-          print("Verified", len(data), "bytes")
+          from pathlib import Path
+          path = a.save(rows[0]["name"])
+          assert path == Path("blade-runner_dutch.srt"), path
+          assert path.is_file() and path.stat().st_size == rows[0]["size"]
+          print("Saved and CRC32 verified:", path, path.stat().st_size, "bytes")
           PY
