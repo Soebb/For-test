@@ -1,0 +1,42 @@
+name: Audit archive blocks and subtitle candidates
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/audit-blocks.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Count blocks and inspect candidates (metadata only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release download subscene-index --pattern subscene-index.json --output index.json
+          gh release download subscene-reset-map --pattern subscene-reset-map.json --output map.json
+          python - <<'PY'
+          import json, os
+          rows=json.load(open('index.json'))
+          data=json.load(open('map.json'))
+          blocks={}
+          for r in rows:
+              b=r['block']
+              info=(r['block_start'],r['block_packed'])
+              if b in blocks and blocks[b]!=info: raise ValueError('inconsistent block')
+              blocks[b]=info
+          mapped={b['block']:b for b in data['blocks']}
+          done=[b for b in sorted(blocks) if b in mapped and mapped[b]['status']=='end marker' and (mapped[b]['block_start'],mapped[b]['block_packed'])==blocks[b]]
+          pending=[b for b in sorted(blocks) if b not in done]
+          report={'total_indexed_blocks':len(blocks),'completed':len(done),'remaining':len(pending),'completed_ids':done,'remaining_ids':pending,'map_status':{str(b):mapped[b]['status'] for b in sorted(mapped)},'candidates':[]}
+          for r in rows:
+              n=r['name'].lower()
+              if 'women-on-the-verge' in n and 'english' in n:
+                  report['candidates'].append(r)
+          out=json.dumps(report,indent=2,ensure_ascii=False)
+          print(out)
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f: f.write('## Archive audit\n\n```json\n'+out+'\n```\n')
+          PY
