@@ -237,14 +237,15 @@ class Archive:
     def extract_many(self, names, *, max_total_bytes=None):
         """Extract exact names, sharing downloads within each reset interval.
 
-        Returns a name-to-bytes dictionary. Duplicate names are processed once.
-        The decode budget applies independently to each shared interval.
+        Returns a name-to-bytes dictionary subclass with a save() method.
+        Duplicate names are processed once.
+        The total budget applies across the batch; max_decode_bytes applies per interval.
         """
         if max_total_bytes is not None and (not isinstance(max_total_bytes, int) or max_total_bytes < 0):
             raise ValueError("max_total_bytes must be a non-negative integer")
         names = list(dict.fromkeys(names))
         if not names:
-            return {}
+            return SubtitleData()
         rows = {r["name"]: r for r in self.rows}
         for name in names:
             if name not in rows:
@@ -318,7 +319,7 @@ class Archive:
                 if len(data) != row["size"] or zlib.crc32(data) != crcs[name]:
                     raise IOError("CRC32 mismatch: " + name)
                 result[name] = bytes(data)
-        return {name: result[name] for name in names}
+        return SubtitleData((name, result[name]) for name in names)
 
     def save_all(self, query="", language=None, output=".", *,
                  max_total_bytes=512*1024**2, **search_options):
@@ -326,30 +327,26 @@ class Archive:
 
         Search options (exact, fuzzy, limit, offset, subscene_id, filename)
         are forwarded to search. Returns archive-name-to-Path mapping.
-        The total compressed archive budget and collision handling are
-        identical to save_many.
+        The total compressed archive budget applies across the batch.
         """
         matches = self.search(query, language=language, **search_options)
-        return self.save_many(matches, directory=output,
-                              max_total_bytes=max_total_bytes)
+        return self.extract_many([r["name"] for r in matches],
+                                 max_total_bytes=max_total_bytes).save(output)
 
-    def save_many(self, matches, directory=".", *, max_total_bytes=512*1024**2):
-        """Save search rows or exact names, without overwriting existing files.
 
-        The total budget counts compressed archive bytes, not metadata/HTTP
-        overhead. On budget or CRC failure no subtitle files are written.
-        Returns a mapping of archive names to local paths.
-        """
+class SubtitleData(dict):
+    """Verified archive-name-to-bytes mapping with optional disk saving."""
+
+    def save(self, directory="."):
+        """Save bytes without overwriting files; return archive-name-to-Path mapping."""
         from pathlib import Path
-        names = list(dict.fromkeys(r["name"] if isinstance(r, dict) else r for r in matches))
-        data = self.extract_many(names, max_total_bytes=max_total_bytes)
         folder = Path(directory)
         folder.mkdir(parents=True, exist_ok=True)
         paths = {}
-        for name, content in data.items():
+        for name, content in self.items():
             base = Path(subtitle_filename(name))
             candidate = folder / base
-            full = Path(name.replace("\\", "/").rsplit("/", 1)[-1])
+            full = Path(name.replace("\\\\", "/").rsplit("/", 1)[-1])
             count = 0
             while True:
                 try:
