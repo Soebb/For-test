@@ -229,3 +229,11 @@ class Archive:
         if len(out) != row["size"] or zlib.crc32(out) != expected:
             raise IOError("CRC32 mismatch")
         return bytes(out)
+
+
+def subtitle_filename(name):
+    """Return a local basename without the trailing Subscene ID."""
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
+    if base in ("", ".", ".."):
+        raise ValueError("Invalid subtitle filename")
+    return re.sub(r"-\d+(?=\.[^.]+$)", "", base)
