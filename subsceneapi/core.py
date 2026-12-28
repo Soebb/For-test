@@ -187,59 +187,88 @@ class Archive:
 
     def extract(self, name):
         """Return verified subtitle bytes. Never writes archive paths to disk."""
-        row = next((r for r in self.rows if r["name"] == name), None)
-        if row is None: raise KeyError(name)
+        return self.extract_many([name])[name]
+
+    def extract_many(self, names):
+        """Extract exact names, sharing downloads within each reset interval.
+
+        Returns a name-to-bytes dictionary. Duplicate names are processed once.
+        The decode budget applies independently to each shared interval.
+        """
+        names = list(dict.fromkeys(names))
+        if not names:
+            return {}
+        rows = {r["name"]: r for r in self.rows}
+        for name in names:
+            if name not in rows:
+                raise KeyError(name)
         self._init()
         if self._map is None:
             self._map = {b["block"]: b for b in load_json(self.map_url)["blocks"]}
-        f = self._remote
         dictionaries, crcs = self._metadata
-        block = row["block"]
-        if block not in dictionaries: raise ValueError("Unsupported coder chain")
-        expected = crcs.get(name)
-        if expected is None: raise ValueError("No archive CRC32 for this file")
-        anchor = {"packed": 0, "unpacked": 0}
-        b = self._map.get(block)
-        if b:
-            if b["block_start"] != row["block_start"] or b["block_packed"] != row["block_packed"]:
-                raise ValueError("Reset map does not match index")
-            for reset in b["resets"]:
-                if anchor["unpacked"] <= reset["unpacked"] <= row["offset_uncompressed"]:
-                    anchor = reset
-        skip = row["offset_uncompressed"]-anchor["unpacked"]
-        need = skip+row["size"]
-        f.seek(row["block_start"]+anchor["packed"])
-        end = row["block_start"]+row["block_packed"]
-        if self.max_decode_bytes is not None and end-f.tell() > self.max_decode_bytes:
-            # Bound actual reads below; a large block can still have a nearby target.
-            pass
-        decode_start = f.tell()
-        dec = lzma.LZMADecompressor(format=lzma.FORMAT_RAW,
-            filters=[{"id": lzma.FILTER_LZMA2, "dict_size": dictionaries[block]}])
-        produced = 0
-        out = bytearray()
-        first = True
-        while produced < need:
-            data = b""
-            if dec.needs_input:
-                n = min(1024*1024, end-f.tell())
-                if n <= 0: raise IOError("Unexpected end of block")
-                if self.max_decode_bytes is not None:
-                    n = min(n, self.max_decode_bytes - (f.tell()-decode_start))
-                    if n <= 0: raise IOError("Decode download budget exceeded")
-                data = f.read(n)
-                if first:
-                    if not data or not (data[0] == 1 or data[0] >= 224):
-                        raise ValueError("Invalid dictionary reset")
-                    first = False
-            chunk = dec.decompress(data, max_length=min(1024*1024, need-produced))
-            a = max(0, skip-produced)
-            if len(chunk) > a: out.extend(chunk[a:])
-            produced += len(chunk)
-            if dec.eof and produced < need: raise IOError("Early end of stream")
-        if len(out) != row["size"] or zlib.crc32(out) != expected:
-            raise IOError("CRC32 mismatch")
-        return bytes(out)
+        groups = {}
+        for name in names:
+            row = rows[name]
+            block = row["block"]
+            if block not in dictionaries:
+                raise ValueError("Unsupported coder chain")
+            if name not in crcs:
+                raise ValueError("No archive CRC32 for this file")
+            b = self._map.get(block)
+            anchor = {"packed": 0, "unpacked": 0}
+            if b:
+                if b["block_start"] != row["block_start"] or b["block_packed"] != row["block_packed"]:
+                    raise ValueError("Reset map does not match index")
+                for reset in b["resets"]:
+                    if anchor["unpacked"] <= reset["unpacked"] <= row["offset_uncompressed"]:
+                        anchor = reset
+            key = (block, anchor["packed"], anchor["unpacked"])
+            groups.setdefault(key, []).append(row)
+        result = {}
+        f = self._remote
+        for (block, packed, unpacked), targets in groups.items():
+            first = targets[0]
+            start = first["block_start"] + packed
+            end = first["block_start"] + first["block_packed"]
+            ranges = [(r["offset_uncompressed"] - unpacked,
+                       r["offset_uncompressed"] - unpacked + r["size"], r["name"])
+                      for r in targets]
+            need = max(stop for _, stop, _ in ranges)
+            buffers = {name: bytearray() for _, _, name in ranges}
+            f.seek(start)
+            dec = lzma.LZMADecompressor(format=lzma.FORMAT_RAW,
+                filters=[{"id": lzma.FILTER_LZMA2, "dict_size": dictionaries[block]}])
+            produced = 0
+            initial = True
+            while produced < need:
+                data = b""
+                if dec.needs_input:
+                    n = min(1024*1024, end-f.tell())
+                    if self.max_decode_bytes is not None:
+                        n = min(n, self.max_decode_bytes - (f.tell()-start))
+                    if n <= 0:
+                        raise IOError("Decode download budget exceeded or unexpected end of block")
+                    data = f.read(n)
+                    if initial:
+                        if not data or not (data[0] == 1 or data[0] >= 224):
+                            raise ValueError("Invalid dictionary reset")
+                        initial = False
+                chunk = dec.decompress(data, max_length=min(1024*1024, need-produced))
+                stop = produced + len(chunk)
+                for lo, hi, name in ranges:
+                    left, right = max(lo, produced), min(hi, stop)
+                    if left < right:
+                        buffers[name].extend(chunk[left-produced:right-produced])
+                produced = stop
+                if dec.eof and produced < need:
+                    raise IOError("Early end of stream")
+            for row in targets:
+                name = row["name"]
+                data = buffers[name]
+                if len(data) != row["size"] or zlib.crc32(data) != crcs[name]:
+                    raise IOError("CRC32 mismatch: " + name)
+                result[name] = bytes(data)
+        return {name: result[name] for name in names}
 
 
 def subtitle_filename(name):
