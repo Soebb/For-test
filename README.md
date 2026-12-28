@@ -14,10 +14,10 @@ pip install git+https://github.com/Soebb/SubsceneAPI.git
 subsceneapi search "blade-runner" --language nl
 subsceneapi search "interstellar" --language fa,en
 subsceneapi languages
-subsceneapi extract "Subscene V2/Subscene Files DB/blade-runner/blade-runner_dutch-24772.srt" -o subtitle.srt
+subsceneapi extract "Subscene V2/Subscene Files DB/blade-runner/blade-runner_dutch-24772.srt"
 ```
 
-Search uses case-insensitive substring matching on archive paths. Use the exact returned name for extraction. Language names or ISO codes are accepted; comma-separated languages are ORed. Without a filter all languages are returned. Language detection uses filename suffixes, not subtitle content; unrecognized suffixes may be reported as unknown. Use `languages` to see detected languages and counts. Existing files are protected unless `--overwrite` is supplied.
+Search uses case-insensitive substring matching on archive paths. Use the exact returned name for extraction. Language names or ISO codes are accepted; comma-separated languages are ORed. Without a filter all languages are returned. Language detection uses filename suffixes, not subtitle content; unrecognized suffixes may be reported as unknown. Use `languages` to see detected languages and counts. By default, extraction saves the subtitle in the current directory using its archive basename without the numeric Subscene ID (e.g. `blade-runner_dutch.srt`). Use `-o filename.srt` for a custom path. Existing files are protected unless `--overwrite` is supplied. Different subtitles may share the same default filename.
 
 ## Python API
 
