@@ -1,0 +1,52 @@
+name: Test batch extraction
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install .
+      - name: Compare batch with individual extraction
+        run: |
+          python - <<'PY'
+          from subsceneapi import Archive
+          from collections import defaultdict
+          a = Archive()
+          groups = defaultdict(list)
+          for r in a.rows:
+              groups[r['block']].append(r)
+          # Find nearby subtitles in one block; estimate uses the reset map.
+          candidates = []
+          for rows in groups.values():
+              rows.sort(key=lambda r: r['offset_uncompressed'])
+              for i in range(len(rows)-2):
+                  trio = rows[i:i+3]
+                  if trio[-1]['offset_uncompressed'] - trio[0]['offset_uncompressed'] < 1024*1024:
+                      candidates.append(trio)
+                      break
+          for trio in candidates:
+              estimates = [a.estimate(r['name']) for r in trio]
+              if len({e['reset_packed'] for e in estimates}) == 1 and estimates[0]['upper_bound_bytes'] <= 128*1024**2:
+                  break
+          else:
+              raise RuntimeError('No suitable group found')
+          names = [r['name'] for r in trio]
+          print('Targets:', names, flush=True)
+          a._init()
+          before = a._remote.downloaded
+          batch = a.extract_many(names)
+          batch_bytes = a._remote.downloaded - before
+          before = a._remote.downloaded
+          for name in names:
+              assert batch[name] == a.extract(name)
+          separate_bytes = a._remote.downloaded - before
+          print('Batch archive bytes:', batch_bytes)
+          print('Separate archive bytes:', separate_bytes)
+          print('Saved archive bytes:', separate_bytes - batch_bytes)
+          print('CRC32 verified; HTTP overhead and metadata excluded.')
+          PY
