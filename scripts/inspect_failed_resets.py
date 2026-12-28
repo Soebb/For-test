@@ -4,9 +4,9 @@ from subsceneapi import Archive
 from subsceneapi.core import load_json
 
 TARGETS = [
-    "city-of-angels_czech-4047.srt",
-    "latter-days_french-42531.srt",
-    "identity_hungarian-27820.sub",
+    "wake-of-death",
+    "windtalkers",
+    "women-on-the-verge",
 ]
 
 def main():
@@ -14,9 +14,11 @@ def main():
     blocks = {b["block"]: b for b in load_json(a.map_url)["blocks"]}
     report = []
     for suffix in TARGETS:
-        matches = [r for r in a.rows if r["name"].endswith("/" + suffix)]
+        language = {"wake-of-death": "arabic", "windtalkers": "greek", "women-on-the-verge": "english"}[suffix]
+        from subsceneapi.core import detect_language
+        matches = [r for r in a.rows if suffix in r["name"].lower() and detect_language(r["name"]) == language]
         if len(matches) != 1:
-            report.append({"target": suffix, "matches": len(matches)})
+            report.append({"target": suffix, "matches": len(matches), "candidates": [r["name"] for r in matches]})
             continue
         r = matches[0]
         b = blocks.get(r["block"], {})
