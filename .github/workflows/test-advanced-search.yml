@@ -2,7 +2,7 @@ name: Test advanced search
 on:
   workflow_dispatch:
   push:
-    branches: [advanced-search-batch-save]
+    branches: [main]
   pull_request:
 jobs:
   test:
