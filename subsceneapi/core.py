@@ -1,4 +1,5 @@
 import bisect
+import hashlib
 import io
 import json
 import lzma
@@ -10,6 +11,8 @@ import zlib
 BASE = "https://huggingface.co/datasets/alpindale/subscene/resolve/main/Subscene%20V2.7z."
 RELEASE = "https://github.com/Soebb/SubsceneAPI/releases/download"
 INDEX = RELEASE + "/subscene-index/subscene-index.json"
+META = RELEASE + "/subscene-metadata-compact/subscene-dictionaries.json"
+CRC = RELEASE + "/subscene-metadata-compact/subscene-crc32.bin"
 MAP = "https://github.com/Soebb/SubsceneAPI/releases/download/subscene-reset-map/subscene-reset-map.json"
 
 def load_json(url):
@@ -113,9 +116,11 @@ def detect_language(path):
 
 class Archive:
     """Search indexed subtitles and extract one by exact archive name."""
-    def __init__(self, index_url=INDEX, map_url=MAP, max_decode_bytes=512*1024**2):
+    def __init__(self, index_url=INDEX, map_url=MAP, max_decode_bytes=512*1024**2, metadata_url=META, crc_url=CRC):
         self.rows = load_json(index_url)
         self.map_url = map_url
+        self.metadata_url = metadata_url
+        self.crc_url = crc_url
         self.max_decode_bytes = max_decode_bytes
         self._map = None
         self._remote = None
@@ -132,20 +137,22 @@ class Archive:
 
     def _init(self):
         if self._metadata is not None: return
-        import py7zr
-        import py7zr.archiveinfo as ai
-        f = Remote()
-        with py7zr.SevenZipFile(f, mode="r") as z:
-            folders = z.header.main_streams.unpackinfo.folders
-            dictionaries = {}
-            for i, folder in enumerate(folders):
-                coders = folder.coders
-                if len(coders) != 1 or coders[0]["method"] != b"\x21":
-                    continue
-                prop = coders[0]["properties"][0]
-                dictionaries[i] = (2 | (prop & 1)) << (prop//2+11) if prop < 40 else 0xffffffff
-            crc = {x.filename: x.crc32 for x in z.files}
-        self._remote, self._metadata = f, (dictionaries, crc)
+        meta = load_json(self.metadata_url)
+        if meta.get("format") != 2 or meta.get("count") != len(self.rows):
+            raise ValueError("Metadata format or index count mismatch")
+        digest = hashlib.sha256()
+        for row in self.rows:
+            digest.update(row["name"].encode("utf-8") + bytes([92, 48]))
+        if digest.hexdigest() != meta["index_names_sha256"]:
+            raise ValueError("Metadata index order mismatch")
+        with urllib.request.urlopen(self.crc_url, timeout=90) as r:
+            data = r.read(4 * len(self.rows) + 1)
+        if len(data) != 4 * len(self.rows):
+            raise ValueError("CRC metadata size mismatch")
+        dictionaries = {int(k): v for k, v in meta["dictionaries"].items()}
+        crcs = {row["name"]: struct.unpack_from("<I", data, 4*i)[0]
+                for i, row in enumerate(self.rows)}
+        self._remote, self._metadata = Remote(), (dictionaries, crcs)
 
     def estimate(self, name):
         """Conservative compressed-byte upper bound from known reset to block end.
