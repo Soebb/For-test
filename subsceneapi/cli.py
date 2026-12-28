@@ -11,7 +11,7 @@ def main():
     sub.add_parser("languages")
     e = sub.add_parser("extract")
     e.add_argument("name", help="Exact archive name from search")
-    e.add_argument("-o", "--output", required=True)
+    e.add_argument("-o", "--output", help="Output path (default: subtitle basename without Subscene ID)")
     e.add_argument("--overwrite", action="store_true")
     args = p.parse_args()
     try:
@@ -23,7 +23,8 @@ def main():
             for name, count in archive.languages().items():
                 print(f"{name}: {count}")
         else:
-            path = Path(args.output)
+            from .core import subtitle_filename
+            path = Path(args.output) if args.output else Path(subtitle_filename(args.name))
             if path.exists() and not args.overwrite:
                 p.error("Output exists; use --overwrite")
             data = archive.extract(args.name)
