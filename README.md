@@ -68,3 +68,7 @@ fixed seed. Failed attempts count toward total traffic but are excluded from
 successful-extraction statistics; a high failure rate makes those statistics
 unrepresentative. Reports measure response payload bytes, not total network
 traffic. The completed reset map is published in the repository release.
+
+## Historical reset diagnostics
+
+Run **Inspect failed subtitle resets** to inspect the three historical 900 MiB budget failures without downloading archive payload. The report shows the preceding and following mapped resets, packed/unpacked gaps, and the distance from the preceding reset to each subtitle. A missing following reset does not establish that no physical reset exists. The old failures occurred with an incomplete map; the current map may give different results. Runtime installation uses only Python's standard library; py7zr is not required.
