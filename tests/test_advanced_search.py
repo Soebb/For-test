@@ -39,6 +39,14 @@ class SearchAndSaveTests(unittest.TestCase):
             self.assertEqual(len(set(paths.values())), 2)
             self.assertTrue(all(p.read_bytes() == b"new" for p in paths.values()))
 
+    def test_save_all(self):
+        a = self.archive
+        with patch.object(a, "save_many", return_value={"example": Path("subtitles/example")}) as save:
+            result = a.save_all("blade runner", language="fa", output="subtitles/",
+                                limit=1, max_total_bytes=123)
+        save.assert_called_once_with(a.rows[:1], directory="subtitles/", max_total_bytes=123)
+        self.assertEqual(result["example"], Path("subtitles/example"))
+
     def test_failed_extract_writes_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             with patch.object(self.archive, "extract_many", side_effect=IOError("budget")):
