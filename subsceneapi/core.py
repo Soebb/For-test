@@ -174,6 +174,17 @@ class Archive:
                 "reset_packed": anchor, "has_reset_map": bool(b),
                 "subtitle_bytes": row["size"]}
 
+    def save(self, name, output=None, overwrite=False):
+        """Extract to a file, defaulting to the subtitle basename without its ID."""
+        from pathlib import Path
+        path = Path(output) if output is not None else Path(subtitle_filename(name))
+        if path.exists() and not overwrite:
+            raise FileExistsError(str(path))
+        data = self.extract(name)
+        with path.open("wb" if overwrite else "xb") as f:
+            f.write(data)
+        return path
+
     def extract(self, name):
         """Return verified subtitle bytes. Never writes archive paths to disk."""
         row = next((r for r in self.rows if r["name"] == name), None)
