@@ -1,6 +1,9 @@
 name: Test batch extraction
 on:
   workflow_dispatch:
+  push:
+    branches: [batch-extraction]
+    paths: ['subsceneapi/**', '.github/workflows/test-batch-extraction.yml']
 jobs:
   test:
     runs-on: ubuntu-latest
