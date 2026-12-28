@@ -126,10 +126,55 @@ class Archive:
         self._remote = None
         self._metadata = None
 
-    def search(self, query="", language=None):
-        q = query.casefold()
+    def search(self, query="", language=None, *, subscene_id=None, filename=None,
+               exact=False, fuzzy=False, limit=None, offset=0):
+        """Search movie folder titles; filters are combined with AND.
+
+        exact matches the normalized movie title; fuzzy ranks approximate
+        title matches. filename is an exact basename (including extension).
+        subscene_id is the numeric suffix of the subtitle filename.
+        """
+        from difflib import SequenceMatcher
+        if exact and fuzzy:
+            raise ValueError("Choose exact or fuzzy, not both")
+        if not isinstance(offset, int) or offset < 0:
+            raise ValueError("offset must be a non-negative integer")
+        if limit is not None and (not isinstance(limit, int) or limit < 0):
+            raise ValueError("limit must be a non-negative integer")
         langs = None if not language else {normalize_language(v) for v in (language.split(",") if isinstance(language, str) else language)}
-        return [r for r in self.rows if q in r["name"].casefold() and (langs is None or detect_language(r["name"]) in langs)]
+        def norm(value):
+            return " ".join(re.sub(r"[^\w]+|_", " ", value.casefold()).split())
+        q = norm(query)
+        wanted_id = None if subscene_id is None else str(subscene_id)
+        matches = []
+        for row in self.rows:
+            name = row["name"]
+            parts = name.replace("\\", "/").split("/")
+            base = parts[-1]
+            title = norm(parts[-2] if len(parts) > 1 else base.rsplit(".", 1)[0])
+            if langs is not None and detect_language(name) not in langs:
+                continue
+            if filename is not None and base.casefold() != str(filename).casefold():
+                continue
+            if wanted_id is not None:
+                m = re.search(r"-(\d+)\.[^.]+$", base)
+                if not m or m.group(1) != wanted_id:
+                    continue
+            if not q:
+                score = 1.0
+            elif exact:
+                if title != q: continue
+                score = 1.0
+            elif fuzzy:
+                score = 1.0 if q in title else SequenceMatcher(None, q, title).ratio()
+                if score < 0.6: continue
+            else:
+                if q not in title and query.casefold() not in name.casefold(): continue
+                score = 1.0
+            matches.append((score, row))
+        if fuzzy:
+            matches.sort(key=lambda item: -item[0])
+        return [row for _, row in matches[offset:None if limit is None else offset + limit]]
 
     def languages(self):
         from collections import Counter
@@ -189,12 +234,14 @@ class Archive:
         """Return verified subtitle bytes. Never writes archive paths to disk."""
         return self.extract_many([name])[name]
 
-    def extract_many(self, names):
+    def extract_many(self, names, *, max_total_bytes=None):
         """Extract exact names, sharing downloads within each reset interval.
 
         Returns a name-to-bytes dictionary. Duplicate names are processed once.
         The decode budget applies independently to each shared interval.
         """
+        if max_total_bytes is not None and (not isinstance(max_total_bytes, int) or max_total_bytes < 0):
+            raise ValueError("max_total_bytes must be a non-negative integer")
         names = list(dict.fromkeys(names))
         if not names:
             return {}
@@ -226,6 +273,7 @@ class Archive:
             groups.setdefault(key, []).append(row)
         result = {}
         f = self._remote
+        download_start = f.downloaded
         for (block, packed, unpacked), targets in groups.items():
             first = targets[0]
             start = first["block_start"] + packed
@@ -246,6 +294,8 @@ class Archive:
                     n = min(1024*1024, end-f.tell())
                     if self.max_decode_bytes is not None:
                         n = min(n, self.max_decode_bytes - (f.tell()-start))
+                    if max_total_bytes is not None:
+                        n = min(n, max_total_bytes - (f.downloaded - download_start))
                     if n <= 0:
                         raise IOError("Decode download budget exceeded or unexpected end of block")
                     data = f.read(n)
@@ -269,6 +319,48 @@ class Archive:
                     raise IOError("CRC32 mismatch: " + name)
                 result[name] = bytes(data)
         return {name: result[name] for name in names}
+
+    def save_all(self, query="", language=None, output=".", *,
+                 max_total_bytes=512*1024**2, **search_options):
+        """Search and save matching subtitles into a directory.
+
+        Search options (exact, fuzzy, limit, offset, subscene_id, filename)
+        are forwarded to search. Returns archive-name-to-Path mapping.
+        The total compressed archive budget and collision handling are
+        identical to save_many.
+        """
+        matches = self.search(query, language=language, **search_options)
+        return self.save_many(matches, directory=output,
+                              max_total_bytes=max_total_bytes)
+
+    def save_many(self, matches, directory=".", *, max_total_bytes=512*1024**2):
+        """Save search rows or exact names, without overwriting existing files.
+
+        The total budget counts compressed archive bytes, not metadata/HTTP
+        overhead. On budget or CRC failure no subtitle files are written.
+        Returns a mapping of archive names to local paths.
+        """
+        from pathlib import Path
+        names = list(dict.fromkeys(r["name"] if isinstance(r, dict) else r for r in matches))
+        data = self.extract_many(names, max_total_bytes=max_total_bytes)
+        folder = Path(directory)
+        folder.mkdir(parents=True, exist_ok=True)
+        paths = {}
+        for name, content in data.items():
+            base = Path(subtitle_filename(name))
+            candidate = folder / base
+            full = Path(name.replace("\\", "/").rsplit("/", 1)[-1])
+            count = 0
+            while True:
+                try:
+                    with candidate.open("xb") as out:
+                        out.write(content)
+                    break
+                except FileExistsError:
+                    count += 1
+                    candidate = folder / (full if count == 1 else Path(f"{full.stem}_{count}{full.suffix}"))
+            paths[name] = candidate
+        return paths
 
 
 def subtitle_filename(name):
