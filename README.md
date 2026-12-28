@@ -28,12 +28,11 @@ archive = Archive()
 print(archive.languages())
 matches = archive.search("blade-runner", language="nl")
 if matches:
-    data = archive.extract(matches[0]["name"])
-    with open("subtitle.srt", "wb") as f:
-        f.write(data)
+    path = archive.save(matches[0]["name"])
+    print(path)
 ```
 
-`search(query="", language=None)` accepts a language name, code, comma-separated string or iterable. `extract(name)` returns bytes verified against the archive CRC32. `detect_language(path)` and `normalize_language(value)` are also available.
+`search(query="", language=None)` accepts a language name, code, comma-separated string or iterable. `save(name, output=None, overwrite=False)` extracts and saves a verified subtitle, using the archive basename without its numeric ID by default (e.g. `blade-runner_dutch.srt`). It returns a `pathlib.Path`. Use `archive.save(name, output="custom.srt")` for a custom path, or `overwrite=True` to replace an existing file. `extract(name)` returns bytes verified against the archive CRC32. `detect_language(path)` and `normalize_language(value)` are also available.
 
 ## How it works
 
