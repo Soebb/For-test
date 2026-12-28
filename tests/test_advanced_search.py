@@ -32,26 +32,29 @@ class SearchAndSaveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             old = Path(d) / "blade-runner_persian.srt"
             old.write_bytes(b"old")
-            with patch.object(a, "extract_many", return_value={n: b"new" for n in names}) as extract:
-                paths = a.save_many(a.rows[:2], d, max_total_bytes=123)
-            extract.assert_called_once_with(names, max_total_bytes=123)
+            from subsceneapi.core import SubtitleData
+            paths = SubtitleData({n: b"new" for n in names}).save(d)
             self.assertEqual(old.read_bytes(), b"old")
             self.assertEqual(len(set(paths.values())), 2)
             self.assertTrue(all(p.read_bytes() == b"new" for p in paths.values()))
 
     def test_save_all(self):
         a = self.archive
-        with patch.object(a, "save_many", return_value={"example": Path("subtitles/example")}) as save:
-            result = a.save_all("blade runner", language="fa", output="subtitles/",
-                                limit=1, max_total_bytes=123)
-        save.assert_called_once_with(a.rows[:1], directory="subtitles/", max_total_bytes=123)
-        self.assertEqual(result["example"], Path("subtitles/example"))
+        from subsceneapi.core import SubtitleData
+        with tempfile.TemporaryDirectory() as d:
+            data = SubtitleData({a.rows[0]["name"]: b"test"})
+            with patch.object(a, "extract_many", return_value=data) as extract:
+                result = a.save_all("blade runner", language="fa", output=d,
+                                    limit=1, max_total_bytes=123)
+            extract.assert_called_once_with([a.rows[0]["name"]], max_total_bytes=123)
+            self.assertEqual(result[a.rows[0]["name"]].read_bytes(), b"test")
+
 
     def test_failed_extract_writes_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             with patch.object(self.archive, "extract_many", side_effect=IOError("budget")):
                 with self.assertRaises(IOError):
-                    self.archive.save_many(self.archive.rows, d)
+                    self.archive.save_all(output=d)
             self.assertEqual(list(Path(d).iterdir()), [])
 
 
