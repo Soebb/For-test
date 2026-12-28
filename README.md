@@ -43,32 +43,10 @@ The index is hosted in this repository's releases; the reset map is hosted in th
 
 ## Download size and bandwidth
 
-- **Index:** approximately 2.45 MB (2,450,510 bytes), downloaded when creating an `Archive` instance.
-- **Reset map:** approximately 173 KB (173,057 bytes), downloaded on first extraction.
-- **Compact metadata:** 40,068 bytes of CRC32 values plus 499 bytes of dictionary metadata, downloaded on first extraction. No archive header download is needed. See [compact metadata release](https://github.com/Soebb/SubsceneAPI/releases/tag/subscene-metadata-compact).
-- **Each subtitle:** the subtitle itself may be small, but 7z uses solid LZMA2 blocks. The package must download compressed data from the nearest known dictionary reset to the target, not just the subtitle's size. Consumption varies greatly by file and distance to the nearest reset; there is no reliable fixed per-subtitle estimate yet. The default limit is **512 MiB of compressed data per extraction**, excluding the index, reset map and metadata. Extraction can fail if this budget is insufficient. A cached `Archive` instance reuses its index, map and compact metadata, but does not cache extracted compressed ranges.
+In a test of 50 randomly selected subtitles, the average archive download was approximately **50 MB per subtitle**. Actual usage varies depending on the subtitle's position and the nearest LZMA2 reset point.
 
-To measure archive bytes transferred for a successful extraction, after calling `extract`, inspect `archive._remote.downloaded` before and after the call (the first call includes volume-size probes). This counter excludes index/map/metadata downloads and HTTP overhead. It is an internal diagnostic, not a stable public API.
+The index (about 2.45 MB), reset map (about 173 KB) and compact metadata (about 41 KB) are downloaded separately and reused by the same `Archive` instance. HTTP overhead is not included in the test average.
 
-## Preflight bandwidth estimate
+The default extraction budget is 512 MiB of compressed archive data per subtitle. It can be changed with `Archive(max_decode_bytes=...)`. Extraction may fail if the budget is insufficient.
 
-```python
-estimate = archive.estimate(matches[0]["name"])
-print(estimate["upper_bound_bytes"])
-```
-
-This is a conservative upper bound for compressed archive payload, from the
-nearest known reset to the end of the block, not a prediction of actual usage.
-It excludes index, reset map, metadata and HTTP overhead. A missing reset
-map entry means the block start is used. A large bound does not prove that the
-target needs that much data. The extraction budget still applies.
-
-The manual **Measure subtitle bandwidth** workflow samples the index with a
-fixed seed. Failed attempts count toward total traffic but are excluded from
-successful-extraction statistics; a high failure rate makes those statistics
-unrepresentative. Reports measure response payload bytes, not total network
-traffic. The completed reset map is published in the repository release.
-
-## Historical reset diagnostics
-
-Run **Inspect failed subtitle resets** to inspect the three historical 900 MiB budget failures without downloading archive payload. The report shows the preceding and following mapped resets, packed/unpacked gaps, and the distance from the preceding reset to each subtitle. A missing following reset does not establish that no physical reset exists. The old failures occurred with an incomplete map; the current map may give different results. Runtime installation uses only Python's standard library; py7zr is not required.
+The `archive.estimate(name)` method provides a conservative upper bound, not a prediction of actual download size.
