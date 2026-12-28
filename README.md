@@ -57,22 +57,24 @@ matches = archive.search("blade-runner", language="nl")
 data = archive.extract_many([r["name"] for r in matches[:3]])
 for name, subtitle_bytes in data.items():
     print(name, len(subtitle_bytes))
+data.save("/subtitles")
 ```
 
-`extract_many` returns a dictionary keyed by exact archive name. Targets sharing
-a block and dictionary reset are decoded in one pass. Different reset intervals
-are processed separately. Duplicate names are extracted once. Each result is
-CRC32-verified; an error aborts the batch. The decode budget applies per shared
-interval, not to the whole batch. The result holds all requested bytes in memory.
-Actual bandwidth savings depend on target locations and read-ahead.
-
+`extract_many` returns a dictionary-like `SubtitleData` mapping exact archive
+names to CRC32-verified bytes. Its `save(directory)` method writes the already
+extracted bytes without downloading again and returns a name-to-Path mapping.
+Targets sharing a block and dictionary reset are decoded in one pass. Different
+reset intervals are processed separately. Duplicate names are extracted once.
+The result holds all requested bytes in memory. Actual bandwidth savings depend
+on target locations and read-ahead.
 
 ## Advanced search and batch saving
 
 ```python
 matches = archive.search("blade runner", language="fa", limit=10)
-paths = archive.save_many(matches, directory="subtitles",
-                          max_total_bytes=100 * 1024**2)
+data = archive.extract_many([r["name"] for r in matches],
+                            max_total_bytes=100 * 1024**2)
+paths = data.save("subtitles")
 for archive_name, path in paths.items():
     print(archive_name, path)
 ```
@@ -94,8 +96,7 @@ archive.search(subscene_id=24772)
 archive.search(filename="blade-runner_dutch-24772.srt")
 ```
 
-`save_many` accepts search rows or exact archive names. It shares extraction
-by reset interval and verifies CRC32 before writing any subtitle. The total
+`extract_many` verifies CRC32 before returning data. The total
 budget (default 512 MiB) limits compressed archive bytes across the batch,
 excluding index/map/metadata and HTTP overhead; the existing per-interval
 `max_decode_bytes` limit also applies. A budget or CRC failure raises an
@@ -121,7 +122,7 @@ for name, path in paths.items():
     print(name, path)
 ```
 
-`save_all` combines `search` and `save_many`. It accepts all search filters
+`save_all` combines `search`, `extract_many`, and `SubtitleData.save`. It accepts all search filters
 (including `exact`, `fuzzy`, `limit`, and `offset`) and returns a dictionary
 of archive names to saved paths. `output` is a directory. The default total
 compressed-data budget is 512 MiB; existing files are never overwritten.
