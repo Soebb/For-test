@@ -68,16 +68,7 @@ reset intervals are processed separately. Duplicate names are extracted once.
 The result holds all requested bytes in memory. Actual bandwidth savings depend
 on target locations and read-ahead.
 
-## Advanced search and batch saving
-
-```python
-matches = archive.search("blade runner", language="fa", limit=10)
-data = archive.extract_many([r["name"] for r in matches],
-                            max_total_bytes=100 * 1024**2)
-paths = data.save("subtitles")
-for archive_name, path in paths.items():
-    print(archive_name, path)
-```
+## Advanced search
 
 Search returns the same index rows as before. Filters combine with AND:
 
@@ -112,7 +103,7 @@ Filesystem errors during writing can leave earlier files in place.
 ### Search and save in one call
 
 ```python
-paths = archive.save_all(
+paths = archive.download(
     "blade runner",
     language="fa",
     output="subtitles/",
@@ -122,7 +113,7 @@ for name, path in paths.items():
     print(name, path)
 ```
 
-`save_all` combines `search`, `extract_many`, and `SubtitleData.save`. It accepts all search filters
+`download` combines `search`, `extract_many`, and `SubtitleData.save`. It accepts all search filters
 (including `exact`, `fuzzy`, `limit`, and `offset`) and returns a dictionary
 of archive names to saved paths. `output` is a directory. The default total
 compressed-data budget is 512 MiB; existing files are never overwritten.
