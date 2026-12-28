@@ -45,7 +45,7 @@ The index is hosted in this repository's releases; the reset map is hosted in th
 
 In a test of 50 randomly selected subtitles, the average archive download was approximately **50 MB per subtitle**. Actual usage varies depending on the subtitle's position and the nearest LZMA2 reset point.
 
-The index (about 2.45 MB), reset map (about 173 KB) and compact metadata (about 41 KB) are downloaded separately and reused by the same `Archive` instance. HTTP overhead is not included in the test average.
+The index (about 2.45 MB), reset map (about 173 KB) and compact metadata (about 41 KB) are downloaded separately and reused by the same `Archive` instance.
 
 The default extraction budget is 512 MiB of compressed archive data per subtitle. Set `Archive(max_decode_bytes=...)` to change it, or `None` for unlimited. Extraction may fail if the budget is insufficient.
 
