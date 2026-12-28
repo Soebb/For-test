@@ -21,23 +21,28 @@ jobs:
           from collections import defaultdict
           a = Archive()
           groups = defaultdict(list)
+          import json, urllib.request
+          with urllib.request.urlopen(a.map_url, timeout=90) as response:
+              reset_map = {b['block']: b for b in json.load(response)['blocks']}
           for r in a.rows:
-              groups[r['block']].append(r)
-          # Find nearby subtitles in one block; estimate uses the reset map.
+              block = reset_map.get(r['block'])
+              anchor = 0
+              if block:
+                  for reset in block['resets']:
+                      if reset['unpacked'] <= r['offset_uncompressed']:
+                          anchor = reset['packed']
+              groups[(r['block'], anchor)].append(r)
           candidates = []
-          for rows in groups.values():
+          for key, rows in groups.items():
+              if len(rows) < 3:
+                  continue
               rows.sort(key=lambda r: r['offset_uncompressed'])
-              for i in range(len(rows)-2):
-                  trio = rows[i:i+3]
-                  if trio[-1]['offset_uncompressed'] - trio[0]['offset_uncompressed'] < 1024*1024:
-                      candidates.append(trio)
-                      break
-          for trio in candidates:
-              estimates = [a.estimate(r['name']) for r in trio]
-              if len({e['reset_packed'] for e in estimates}) == 1 and estimates[0]['upper_bound_bytes'] <= 128*1024**2:
-                  break
-          else:
-              raise RuntimeError('No suitable group found')
+              estimate = a.estimate(rows[0]['name'])
+              if estimate['upper_bound_bytes'] <= 128*1024**2:
+                  candidates.append((estimate['upper_bound_bytes'], rows[:3]))
+          if not candidates:
+              raise RuntimeError('No shared-reset group within 128 MiB budget')
+          _, trio = min(candidates, key=lambda x: x[0])
           names = [r['name'] for r in trio]
           print('Targets:', names, flush=True)
           a._init()
