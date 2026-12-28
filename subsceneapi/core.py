@@ -10,7 +10,7 @@ import zlib
 BASE = "https://huggingface.co/datasets/alpindale/subscene/resolve/main/Subscene%20V2.7z."
 RELEASE = "https://github.com/Soebb/SubsceneAPI/releases/download"
 INDEX = RELEASE + "/subscene-index/subscene-index.json"
-MAP = "https://github.com/soheybb6-deb/For-test/releases/download/subscene-reset-map/subscene-reset-map.json"
+MAP = "https://github.com/Soebb/SubsceneAPI/releases/download/subscene-reset-map/subscene-reset-map.json"
 
 def load_json(url):
     with urllib.request.urlopen(url, timeout=90) as r:
