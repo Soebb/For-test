@@ -1,0 +1,27 @@
+name: Test completed reset map
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install .
+      - name: Extract three deterministic samples and verify CRC32
+        run: python scripts/benchmark_bandwidth.py --count 3 --seed 42 --budget-mib 512
+      - name: Require all samples to succeed
+        run: |
+          python - <<'PY'
+          import json
+          with open('bandwidth-report.json') as f:
+              report = json.load(f)
+          print(json.dumps(report, indent=2))
+          if report['failed']:
+              raise SystemExit('One or more extractions failed; inspect preceding logs')
+          PY
