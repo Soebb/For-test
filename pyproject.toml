@@ -8,7 +8,7 @@ version = "0.2.0"
 description = "Search and extract Subscene subtitles over HTTP Range"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["py7zr>=0.21,<1"]
+dependencies = []
 
 [project.scripts]
 subsceneapi = "subsceneapi.cli:main"
