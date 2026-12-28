@@ -321,7 +321,7 @@ class Archive:
                 result[name] = bytes(data)
         return SubtitleData((name, result[name]) for name in names)
 
-    def save_all(self, query="", language=None, output=".", *,
+    def download(self, query="", language=None, output=".", *,
                  max_total_bytes=512*1024**2, **search_options):
         """Search and save matching subtitles into a directory.
 
