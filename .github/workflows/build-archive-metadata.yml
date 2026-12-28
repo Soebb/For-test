@@ -1,0 +1,39 @@
+name: Build archive metadata
+on:
+  push:
+    paths:
+      - '.github/workflows/build-archive-metadata.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install .
+      - name: Extract CRC32 and dictionary metadata from archive header
+        run: |
+          python - <<'PY'
+          import json
+          from subsceneapi import Archive
+          a = Archive()
+          a._init()
+          dictionaries, crcs = a._metadata
+          missing = [r['name'] for r in a.rows if crcs.get(r['name']) is None or r['block'] not in dictionaries]
+          if missing:
+              raise RuntimeError(f'Missing metadata for {len(missing)} files')
+          data = {'format': 1, 'dictionaries': dictionaries, 'crc32': crcs}
+          with open('subscene-archive-metadata.json', 'w', encoding='utf-8') as f:
+              json.dump(data, f, separators=(',', ':'), sort_keys=True)
+          print('Files:', len(crcs), 'blocks:', len(dictionaries), 'header bytes:', a._remote.downloaded)
+          PY
+      - name: Publish metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view subscene-metadata || gh release create subscene-metadata --title 'Subscene archive metadata' --notes 'CRC32 and LZMA2 dictionary metadata extracted from the archive header.'
+          gh release upload subscene-metadata subscene-archive-metadata.json --clobber
